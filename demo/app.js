@@ -81,6 +81,11 @@
   let quotationViewRef = "";
   let quotationEditRef = null;
   let ingredientRows = [];
+  let recipeEditIndex = null;
+  let recipeBatchGrams = 100;
+  let recipeProfitPercent = 50;
+  const recipeWeightColumns = [{ label:"1 kg batch weight (g)",defaultGrams:1000 },{ label:"3 kg batch weight (g)",defaultGrams:3000 },{ label:"5 kg batch weight (g)",defaultGrams:5000 }];
+  let recipeWeightValues = recipeWeightColumns.map(column=>column.defaultGrams);
   let quoteProductRows = [];
   let quotationDraft = null;
   let toastBootstrap;
@@ -99,7 +104,7 @@
     const toast = new bootstrap.Toast(node,{delay:2600}); toast.show();
     node.addEventListener("hidden.bs.toast",()=>node.remove());
   }
-  function navItem(id,label,icon) { return `<a class="nav-link ${currentPage===id?"active":""}" data-page="${id}"><i class="bi ${icon}"></i><span>${label}</span></a>`; }
+  function navItem(id,label,icon) { return `<a class="nav-link ${currentPage===id||(currentPage==="newrecipe"&&id==="products")?"active":""}" data-page="${id}"><i class="bi ${icon}"></i><span>${label}</span></a>`; }
   function appShell(content) {
     app.innerHTML = `<div class="app-shell">
       <aside class="sidebar" id="sidebar">
@@ -188,7 +193,7 @@
     if(kind==="products") return `${heading("Catalogue","Products & recipes","Build approved BOMs and understand ingredient cost at a glance.",pageAction("New recipe","bi-plus-lg","new-recipe"))}
       <div class="d-flex gap-2 mb-3"><button class="btn btn-primary" id="product-tab">Products & recipes</button></div>
       <section class="card-panel"><div class="panel-heading"><div><h3 class="panel-title">Product catalogue</h3><div class="panel-sub">Products link to versioned, costed ingredient recipes</div></div><div class="search-box"><i class="bi bi-search"></i><input class="form-control" id="record-search" placeholder="Search products..."></div></div>
-      <div class="table-wrap"><table class="table" id="records-table"><thead><tr><th>Product</th><th>Code</th><th>Category</th><th>Recipe version</th><th>Cost / unit</th><th>Selling price / unit</th><th>Approval</th><th></th></tr></thead><tbody>${products.map((p,i)=>`<tr><td class="table-name">${p.name}</td><td>${p.code}</td><td>${p.category}</td><td>${p.recipe}</td><td class="table-name">${money(p.cost)}</td><td class="table-name">${money(p.unitPrice)}</td><td>${statusPill(p.status)}</td><td><button class="icon-btn product-edit" data-index="${i}" title="Edit recipe"><i class="bi bi-pencil"></i></button></td></tr>`).join("")}</tbody></table></div></section>
+      <div class="table-wrap"><table class="table" id="records-table"><thead><tr><th>Product</th><th>Code</th><th>Category</th><th>Recipe version</th><th>Cost / kg</th><th>Selling price / kg</th><th>Approval</th><th></th></tr></thead><tbody>${products.map((p,i)=>`<tr><td class="table-name">${p.name}</td><td>${p.code}</td><td>${p.category}</td><td>${p.recipe}</td><td class="table-name">${money(p.cost)}</td><td class="table-name">${money(p.unitPrice)}</td><td>${statusPill(p.status)}</td><td><button class="icon-btn product-edit" data-index="${i}" title="Edit recipe"><i class="bi bi-pencil"></i></button></td></tr>`).join("")}</tbody></table></div></section>
       <div class="help-copy mt-3"><i class="bi bi-shield-check me-1"></i>Recipe edits create a new version. Approved recipes are preserved for quotation and audit history.</div>`;
   }
   function slabsPage() {
@@ -466,10 +471,11 @@
       <div class="help-copy mt-3"><i class="bi bi-shield-lock me-1"></i>Confirmed transactions are adjusted through reversal, not deletion. Allocations cannot exceed the invoice balance.</div>`;
   }
   function render() {
-    const pages={dashboard,customers:()=>genericListPage("customers"),vendors:()=>genericListPage("vendors"),companies:()=>genericListPage("companies"),users:usersRolesPage,ingredients:()=>catalogPage("ingredients"),products:()=>catalogPage("products"),slabs:slabsPage,quickquotes:quickQuoteListPage,newquickquote:quickQuote,quickquoteview:quickQuoteViewPage,newquotation:newQuotationPage,quotationview:quotationDetailPage,quotations:quotationsPage,salesorders:salesOrdersPage,invoices:invoicesPage,payments:paymentsPage};
+    const pages={dashboard,customers:()=>genericListPage("customers"),vendors:()=>genericListPage("vendors"),companies:()=>genericListPage("companies"),users:usersRolesPage,ingredients:()=>catalogPage("ingredients"),products:()=>catalogPage("products"),newrecipe:recipeBuilderPage,slabs:slabsPage,quickquotes:quickQuoteListPage,newquickquote:quickQuote,quickquoteview:quickQuoteViewPage,newquotation:newQuotationPage,quotationview:quotationDetailPage,quotations:quotationsPage,salesorders:salesOrdersPage,invoices:invoicesPage,payments:paymentsPage};
     appShell((pages[currentPage]||dashboard)());
     bindCommon();
     if(currentPage==="newquickquote") bindQuote();
+    if(currentPage==="newrecipe") bindRecipeBuilder();
     if(currentPage==="newquotation") bindNewQuotation();
     if(currentPage==="salesorders") document.querySelectorAll(".order-invoice").forEach(b=>b.onclick=()=>openInvoiceModal(b.dataset.no));
     if(currentPage==="invoices"&&!selectedInvoice) document.querySelectorAll(".invoice-open").forEach(b=>b.onclick=()=>{selectedInvoice=invoices[Number(b.dataset.index)];render();});
@@ -495,7 +501,7 @@
     bind("quotation-view-submit",()=>submitQuotation(quotationViewRef));
     bind("quotation-view-approve",()=>approveQuotation(quotationViewRef));
     bind("quotation-view-sales-order",()=>createSalesOrder(quotationViewRef));
-    bind("new-recipe",()=>openRecipeModal());bind("product-tab",()=>{});
+    bind("new-recipe",()=>openRecipePage());bind("product-tab",()=>{});
     bind("add-record",()=>openMasterModal(currentPage));
     bind("add-ingredient",()=>openIngredientModal());
     bind("add-slab",()=>openSlabModal());
@@ -515,7 +521,7 @@
     if(pf) pf.onchange=()=>{const q=pf.value;document.querySelectorAll("#payment-table tbody tr").forEach(r=>r.style.display=(q==="All payments"||r.cells[3].textContent===q)?"":"none");};
     document.querySelectorAll(".ingredient-edit").forEach(b=>b.onclick=()=>openIngredientModal(Number(b.dataset.index)));
     document.querySelectorAll(".slab-edit").forEach(b=>b.onclick=()=>openSlabModal(Number(b.dataset.index)));
-    document.querySelectorAll(".product-edit").forEach(b=>b.onclick=()=>openRecipeModal(Number(b.dataset.index)));
+    document.querySelectorAll(".product-edit").forEach(b=>b.onclick=()=>openRecipePage(Number(b.dataset.index)));
     document.querySelectorAll(".edit-user").forEach(b=>b.onclick=()=>openUserModal(Number(b.dataset.index)));
     document.querySelectorAll(".edit-role").forEach(b=>b.onclick=()=>openRoleModal(Number(b.dataset.index)));
     const userSearch=document.getElementById("user-search");
@@ -918,32 +924,173 @@
       slabs.sort((a,b)=>a.min-b.min);modal.hide();render();showToast("Price slab saved.");
     });
   }
-  function openRecipeModal(index) {
-    const p=index===undefined?{name:"",code:"",category:"Skincare",unitPrice:""}:products[index];
-    ingredientRows=index===undefined?[{ingredient:ingredients[0].name,qty:0.04},{ingredient:ingredients[1].name,qty:0.025},{ingredient:ingredients[3].name,qty:0.005}]:[{ingredient:ingredients[0].name,qty:0.04},{ingredient:ingredients[2].name,qty:0.02}];
-    const body=`<div class="row g-3 mb-4"><div class="col-md-5"><label class="form-label">Product / recipe name *</label><input class="form-control" id="recipe-name" value="${esc(p.name)}" placeholder="e.g. Citrus Hand Lotion"></div><div class="col-md-3"><label class="form-label">Category</label><select class="form-select" id="recipe-category">${selectOptions(["Skincare","Body care","Hair care"],p.category)}</select></div><div class="col-md-2"><label class="form-label">Selling price / unit *</label><input type="number" min="0.01" step="0.01" class="form-control" id="recipe-unit-price" value="${p.unitPrice||""}"></div><div class="col-md-2"><label class="form-label">Approval status</label><select class="form-select" id="recipe-status">${selectOptions(["Draft","In review","Approved"],p.status||"Draft")}</select></div></div>
-      <div class="split-heading mb-2"><div><div class="section-label mb-0">BOM ingredients</div><div class="form-hint">Quantity per finished unit · ingredient unit price is per kg</div></div><button class="btn btn-light" id="recipe-add-row"><i class="bi bi-plus me-1"></i>Add ingredient</button></div>
-      <div class="recipe-line" style="color:#929c96;font-size:9px"><div>INGREDIENT</div><div>QTY (KG / UNIT)</div><div>PRICE / KG</div><div>LINE COST</div><div></div></div><div id="recipe-rows"></div>
-      <div class="d-flex justify-content-end pt-2"><div class="detail-box" style="min-width:200px"><div class="detail-label">Calculated cost per unit</div><div class="detail-value text-success fs-6" id="recipe-total">Rs 0</div></div></div>`;
-    modalShell(index===undefined?"New product recipe":"Edit product recipe",body,"Save recipe version",modal=>{
-      const name=document.getElementById("recipe-name").value.trim();
-      const unitPrice=Number(document.getElementById("recipe-unit-price").value);
-      if(!name||unitPrice<=0){showToast("Enter a product name and a valid selling price per unit.");return;}
-      const cost=ingredientRows.reduce((sum,r)=>sum+Number(r.qty)*Number(ingredients.find(i=>i.name===r.ingredient)?.price||0),0);
-      const record={name,code:p.code||`PRD-${String(products.length+12).padStart(4,"0")}`,category:document.getElementById("recipe-category").value,recipe:`RC-${String(products.length+12).padStart(4,"0")} · v${index===undefined?1:3}`,cost:Math.round(cost),unitPrice,status:document.getElementById("recipe-status").value};
-      if(index===undefined)products.unshift(record);else products[index]=record;
-      modal.hide();render();showToast("Recipe version saved with ingredient costing.");
+  function openRecipePage(index) {
+    recipeEditIndex=index===undefined?null:index;
+    const product=recipeEditIndex===null?null:products[recipeEditIndex];
+    recipeBatchGrams=Number(product?.batchGrams)||100;
+    recipeWeightValues=recipeWeightColumns.map((column,columnIndex)=>Number(product?.recipeWeightValues?.[columnIndex])||column.defaultGrams);
+    ingredientRows=(product?.recipeItems||[]).map(item=>{
+      const qty=Number(item.qty)||0;
+      return {ingredient:item.ingredient,qty,percentage:Number(item.percentage??(qty/recipeBatchGrams*100))||0};
     });
-    const paintRows=()=>{
-      const c=document.getElementById("recipe-rows");if(!c)return;
-      c.innerHTML=ingredientRows.map((r,i)=>{const ing=ingredients.find(x=>x.name===r.ingredient)||ingredients[0];return `<div class="recipe-line"><select class="form-select recipe-ingredient" data-i="${i}">${selectOptions(ingredients.map(x=>x.name),r.ingredient)}</select><input class="form-control recipe-qty" data-i="${i}" type="number" min="0" step="0.001" value="${r.qty}"><input class="form-control readonly" readonly value="${money(ing.price)}"><div class="form-control readonly recipe-line-total">${money(ing.price*r.qty)}</div><button class="icon-btn recipe-remove" data-i="${i}"><i class="bi bi-x"></i></button></div>`;}).join("");
-      const total=ingredientRows.reduce((a,r)=>a+Number(r.qty)*(ingredients.find(x=>x.name===r.ingredient)?.price||0),0);document.getElementById("recipe-total").textContent=money(total);
-      c.querySelectorAll(".recipe-ingredient").forEach(e=>e.onchange=()=>{ingredientRows[Number(e.dataset.i)].ingredient=e.value;paintRows();});
-      c.querySelectorAll(".recipe-qty").forEach(e=>e.oninput=()=>{ingredientRows[Number(e.dataset.i)].qty=Number(e.value);paintRows();});
-      c.querySelectorAll(".recipe-remove").forEach(e=>e.onclick=()=>{ingredientRows.splice(Number(e.dataset.i),1);paintRows();});
+    recipeProfitPercent=Number(product?.profitPercent??50);
+    navigate("newrecipe");
+  }
+  function recipeWeightFromPercentage(percentage,batchGrams) {
+    return Math.round((Number(percentage||0)*Number(batchGrams||0))/100*100)/100;
+  }
+  function recipeCalculations() {
+    const weight=Number(recipeBatchGrams)||0;
+    const formulaCost=ingredientRows.reduce((sum,row)=>{
+      const ingredient=ingredients.find(item=>item.name===row.ingredient);
+      return sum+(ingredient?Number(row.qty||0)*ingredient.price/1000:0);
+    },0);
+    const costPerGram=weight?formulaCost/weight:0;
+    const costPerKg=costPerGram*1000;
+    return {formulaCost,costPerGram,costPerKg,sellingPricePerKg:costPerKg*(1+(Number(recipeProfitPercent)||0)/100)};
+  }
+  function recipeBuilderPage() {
+    const product=recipeEditIndex===null?{name:"",category:"Skincare",status:"Draft"}:products[recipeEditIndex];
+    return `${heading("Catalogue · Products & recipes",recipeEditIndex===null?"Create product & recipe":"Edit product & recipe","Add only the ingredients this formula needs. Ingredient purchase prices fill in automatically.",`<div class="quote-header-actions"><button class="btn btn-light" id="recipe-cancel"><i class="bi bi-arrow-left me-1"></i>Back to products</button><button class="btn btn-primary" id="recipe-save"><i class="bi bi-check2 me-1"></i>Save recipe</button></div>`)}
+      <section class="card-panel recipe-builder-card">
+        <div class="quote-section">
+          <div class="section-label"><span class="section-number">1</span>Product details</div>
+          <div class="row g-3">
+            <div class="col-md-5"><label class="form-label" for="recipe-name">Product / recipe name <span class="text-danger">*</span></label><input class="form-control" id="recipe-name" value="${esc(product.name)}" placeholder="e.g. Sapiwhite + Niaco + A. Arbutin"></div>
+            <div class="col-md-3"><label class="form-label" for="recipe-category">Category</label><select class="form-select" id="recipe-category">${selectOptions(["Skincare","Body care","Hair care"],product.category)}</select></div>
+            <div class="col-md-2"><label class="form-label" for="recipe-batch-size">Formula basis (g)</label><input class="form-control" id="recipe-batch-size" type="number" min="0.01" step="0.01" value="${recipeBatchGrams}"></div>
+            <div class="col-md-2"><label class="form-label" for="recipe-profit">Profit markup (%)</label><input class="form-control" id="recipe-profit" type="number" min="0" step="1" value="${recipeProfitPercent}"></div>
+            <div class="col-md-3"><label class="form-label" for="recipe-status">Approval status</label><select class="form-select" id="recipe-status">${selectOptions(["Draft","In review","Approved"],product.status||"Draft")}</select></div>
+          </div>
+        </div>
+        <div class="quote-section">
+          <div class="split-heading mb-3"><div><div class="section-label mb-0"><span class="section-number">2</span>Formula ingredients</div><div class="form-hint">Enter each ingredient's formula percentage; weight and costs calculate automatically using its latest purchase price.</div></div><button type="button" class="btn btn-light" id="recipe-add-row"><i class="bi bi-plus-lg me-1"></i>Add ingredient</button></div>
+          <div class="recipe-scale-inputs mb-3"><div class="form-hint mb-2">Batch weights for item details. Each item weight = formula % × batch weight.</div><div class="row g-2">${recipeWeightColumns.map((column,columnIndex)=>`<div class="col-4 col-md-3"><label class="form-label" for="recipe-scale-weight-${columnIndex}">${column.label}</label><input class="form-control recipe-scale-input" id="recipe-scale-weight-${columnIndex}" data-column-index="${columnIndex}" type="number" min="0.01" step="0.01" value="${recipeWeightValues[columnIndex]}"></div>`).join("")}</div></div>
+          <div class="table-wrap recipe-table-wrap"><table class="table recipe-builder-table"><thead><tr><th>Item / ingredient · weight (g)</th><th>Purchase price / kg</th><th>Price / 100 g</th><th>Formula %</th>${recipeWeightColumns.map(column=>`<th>${column.label.replace(" batch weight","")}</th>`).join("")}<th>Item cost</th><th></th></tr></thead><tbody id="recipe-rows"></tbody></table></div>
+          <div class="recipe-empty-note" id="recipe-empty-note">${recipeEditIndex===null?"No ingredients added yet. Add an item to start the formula.":"No ingredient breakdown is saved for this product yet. Add items to build its costed recipe."}</div>
+        </div>
+        <div class="quote-section">
+          <div class="section-label"><span class="section-number">3</span>Cost & selling price</div>
+          <div class="recipe-metric-grid">
+            <div class="detail-box"><div class="detail-label">Formula ingredient cost</div><div class="detail-value" id="recipe-total">Rs 0.00</div></div>
+            <div class="detail-box"><div class="detail-label">Cost / kg</div><div class="detail-value" id="recipe-cost-kg">Rs 0.00</div></div>
+            <div class="detail-box"><div class="detail-label">Cost / gram</div><div class="detail-value" id="recipe-cost-gram">Rs 0.00</div></div>
+            <div class="detail-box"><div class="detail-label">Selling price / kg</div><div class="detail-value" id="recipe-selling-kg">Rs 0.00</div></div>
+            <div class="detail-box"><div class="detail-label">Selling price / gram</div><div class="detail-value" id="recipe-selling-gram">Rs 0.00</div></div>
+          </div>
+          <div class="table-wrap recipe-pricing-wrap mt-3"><table class="table"><thead><tr><th>Pack weight (g)</th><th>Retail price</th><th>COGS</th></tr></thead><tbody id="recipe-pack-prices"></tbody></table></div>
+          <div class="form-hint mt-2">Retail prices use the selected profit markup on ingredient cost. Packaging and other overhead costs are not included.</div>
+        </div>
+      </section>`;
+  }
+  function paintRecipeRows() {
+    const container=document.getElementById("recipe-rows");
+    if(!container)return;
+    const fmt=n=>"Rs "+Number(n||0).toLocaleString("en-PK",{minimumFractionDigits:2,maximumFractionDigits:2});
+    container.innerHTML=ingredientRows.map((row,index)=>{
+      const ingredient=ingredients.find(item=>item.name===row.ingredient);
+      return `<tr>
+        <td><div class="recipe-item-cell"><select class="form-select recipe-ingredient" data-index="${index}" aria-label="Ingredient ${index+1}"><option value="">Select ingredient</option>${ingredients.filter(item=>item.status==="Active").map(item=>`<option value="${esc(item.name)}" ${item.name===row.ingredient?"selected":""}>${esc(item.name)}</option>`).join("")}</select><div class="recipe-weight-field"><input class="form-control recipe-qty" type="number" readonly value="${Number(row.qty||0).toFixed(2)}" aria-label="Calculated weight in grams for ingredient ${index+1}"><span>g</span></div></div></td>
+        <td class="recipe-purchase-price">${ingredient?fmt(ingredient.price):"—"}</td><td class="recipe-price-100g">${ingredient?fmt(ingredient.price/10):"—"}</td>
+        <td><div class="recipe-percentage-field"><input class="form-control recipe-percentage" data-index="${index}" type="number" min="0" step="0.01" value="${Number(row.percentage||0).toFixed(2)}" aria-label="Formula percentage for ingredient ${index+1}"><span>%</span></div></td>
+        ${recipeWeightColumns.map((column,columnIndex)=>`<td class="recipe-scaled-weight" data-column-index="${columnIndex}">${recipeWeightFromPercentage(row.percentage,recipeWeightValues[columnIndex]).toFixed(2)}</td>`).join("")}<td class="recipe-line-cost">${fmt(0)}</td>
+        <td><button type="button" class="icon-btn recipe-remove" data-index="${index}" aria-label="Remove ingredient ${index+1}"><i class="bi bi-x-lg"></i></button></td>
+      </tr>`;
+    }).join("");
+    document.getElementById("recipe-empty-note").hidden=ingredientRows.length>0;
+    container.querySelectorAll(".recipe-ingredient").forEach(element=>element.onchange=()=>{
+      ingredientRows[Number(element.dataset.index)].ingredient=element.value;
+      paintRecipeRows();
+      updateRecipeSummary();
+    });
+    container.querySelectorAll(".recipe-percentage").forEach(element=>element.oninput=()=>{
+      const row=ingredientRows[Number(element.dataset.index)];
+      row.percentage=Number(element.value)||0;
+      row.qty=recipeWeightFromPercentage(row.percentage,recipeBatchGrams);
+      updateRecipeSummary();
+    });
+    container.querySelectorAll(".recipe-remove").forEach(element=>element.onclick=()=>{
+      ingredientRows.splice(Number(element.dataset.index),1);
+      paintRecipeRows();
+      updateRecipeSummary();
+    });
+  }
+  function updateRecipeSummary() {
+    const result=recipeCalculations();
+    const fmt=n=>"Rs "+Number(n||0).toLocaleString("en-PK",{minimumFractionDigits:2,maximumFractionDigits:2});
+    ingredientRows.forEach((row,index)=>{
+      const line=document.querySelector(`#recipe-rows tr:nth-child(${index+1})`);
+      if(!line)return;
+      const ingredient=ingredients.find(item=>item.name===row.ingredient);
+      const amount=Number(row.qty)||0;
+      line.querySelector(".recipe-qty").value=amount.toFixed(2);
+      line.querySelectorAll(".recipe-scaled-weight").forEach(cell=>{
+        cell.textContent=recipeWeightFromPercentage(row.percentage,recipeWeightValues[Number(cell.dataset.columnIndex)]).toFixed(2);
+      });
+      line.querySelector(".recipe-line-cost").textContent=fmt(ingredient?amount*ingredient.price/1000:0);
+    });
+    document.getElementById("recipe-total").textContent=fmt(result.formulaCost);
+    document.getElementById("recipe-cost-kg").textContent=fmt(result.costPerKg);
+    document.getElementById("recipe-cost-gram").textContent=fmt(result.costPerGram);
+    document.getElementById("recipe-selling-kg").textContent=fmt(result.sellingPricePerKg);
+    document.getElementById("recipe-selling-gram").textContent=fmt(result.sellingPricePerKg/1000);
+    document.getElementById("recipe-pack-prices").innerHTML=[15,30,1000].map(grams=>`<tr><td>${grams} g</td><td class="table-name">${fmt(result.sellingPricePerKg/1000*grams)}</td><td>${fmt(result.costPerGram*grams)}</td></tr>`).join("");
+  }
+  function bindRecipeBuilder() {
+    const batch=document.getElementById("recipe-batch-size"),profit=document.getElementById("recipe-profit");
+    batch.oninput=()=>{
+      recipeBatchGrams=Number(batch.value)||0;
+      ingredientRows.forEach(row=>row.qty=recipeWeightFromPercentage(row.percentage,recipeBatchGrams));
+      updateRecipeSummary();
     };
-    document.getElementById("recipe-add-row").onclick=()=>{ingredientRows.push({ingredient:ingredients[0].name,qty:0});paintRows();};
-    paintRows();
+    document.querySelectorAll(".recipe-scale-input").forEach(element=>element.oninput=()=>{
+      recipeWeightValues[Number(element.dataset.columnIndex)]=Number(element.value)||0;
+      updateRecipeSummary();
+    });
+    profit.oninput=()=>{recipeProfitPercent=Number(profit.value)||0;updateRecipeSummary();};
+    document.getElementById("recipe-add-row").onclick=()=>{
+      ingredientRows.push({ingredient:"",qty:0,percentage:0});
+      paintRecipeRows();
+      updateRecipeSummary();
+    };
+    document.getElementById("recipe-cancel").onclick=()=>navigate("products");
+    document.getElementById("recipe-save").onclick=saveRecipeBuilder;
+    paintRecipeRows();
+    updateRecipeSummary();
+  }
+  function saveRecipeBuilder() {
+    const name=document.getElementById("recipe-name").value.trim();
+    const batchGrams=Number(document.getElementById("recipe-batch-size").value);
+    const profitPercent=Number(document.getElementById("recipe-profit").value);
+    const validWeightColumns=recipeWeightValues.every(weight=>Number.isFinite(weight)&&weight>0);
+    const validRows=ingredientRows.filter(row=>row.ingredient&&Number(row.qty)>0);
+    if(!name||batchGrams<=0||profitPercent<0||!validWeightColumns||validRows.length===0||validRows.length!==ingredientRows.length){
+      showToast("Enter a product name, formula size and positive batch weights; select an ingredient and enter a positive formula percentage for every row.");
+      return;
+    }
+    if(products.some((item,index)=>index!==recipeEditIndex&&item.name.toLowerCase()===name.toLowerCase())){
+      showToast("A product with this name already exists.");
+      return;
+    }
+    recipeBatchGrams=batchGrams;recipeProfitPercent=profitPercent;
+    const totals=recipeCalculations();
+    const oldProduct=recipeEditIndex===null?{}:products[recipeEditIndex];
+    const recipeMatch=String(oldProduct.recipe||"").match(/^(.*?) · v(\d+)$/);
+    const recipeCode=recipeMatch?recipeMatch[1]:`RC-${String(products.length+12).padStart(4,"0")}`;
+    const version=(Number(recipeMatch?.[2])||0)+1;
+    const record={
+      ...oldProduct,name,code:oldProduct.code||`PRD-${String(products.length+12).padStart(4,"0")}`,
+      category:document.getElementById("recipe-category").value,
+      recipe:`${recipeCode} · v${version}`,
+      cost:Math.round(totals.costPerKg),unitPrice:Math.round(totals.sellingPricePerKg),
+      status:document.getElementById("recipe-status").value,batchGrams,profitPercent,
+      recipeWeightValues:[...recipeWeightValues],
+      recipeItems:validRows.map(row=>({ingredient:row.ingredient,qty:Number(row.qty),percentage:Number(row.percentage)||0,purchasePriceKg:ingredients.find(item=>item.name===row.ingredient).price}))
+    };
+    if(recipeEditIndex===null)products.unshift(record);else products[recipeEditIndex]=record;
+    recipeEditIndex=null;ingredientRows=[];
+    navigate("products");
+    showToast("Product recipe saved with ingredient purchase-price costing.");
   }
   function openInvoiceModal(salesOrderNo) {
     const available=salesOrders.filter(order=>!invoices.some(invoice=>invoice.salesOrder===order.no));
